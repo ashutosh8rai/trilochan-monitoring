@@ -1,0 +1,286 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: trilochan-monitoring
+  labels:
+    app: prometheus
+    project: trilochan-bati-chokha
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: 'trilochan-kind'
+        project: 'trilochan-bati-chokha'
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+                - alertmanager:9093
+
+    rule_files:
+      - /etc/prometheus/rules/*.yaml
+
+    scrape_configs:
+      # Prometheus self-monitoring
+      - job_name: 'prometheus'
+        static_configs:
+          - targets: ['localhost:9090']
+
+      # Kubernetes API server
+      - job_name: 'kubernetes-apiservers'
+        kubernetes_sd_configs:
+          - role: endpoints
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          insecure_skip_verify: true
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: default;kubernetes;https
+
+      # Kubernetes Nodes (kubelet)
+      - job_name: 'kubernetes-nodes'
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          insecure_skip_verify: true
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics
+
+      # cAdvisor (container metrics)
+      - job_name: 'kubernetes-cadvisor'
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          insecure_skip_verify: true
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+
+      # Kubernetes Pods with annotation prometheus.io/scrape: "true"
+      - job_name: 'kubernetes-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_pod_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: kubernetes_pod_name
+
+      # Trilochan app services (Django backend)
+      - job_name: 'trilochan-backend'
+        static_configs:
+          - targets: ['trilochan-backend.trilochan-app.svc.cluster.local:8000']
+        metrics_path: '/metrics'
+        relabel_configs:
+          - target_label: project
+            replacement: trilochan-bati-chokha
+          - target_label: component
+            replacement: django-backend
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: trilochan-monitoring
+  labels:
+    app: prometheus
+    project: trilochan-bati-chokha
+data:
+  trilochan-alerts.yaml: |
+    groups:
+      - name: trilochan.pods
+        interval: 30s
+        rules:
+          # Pod CrashLoopBackOff
+          - alert: PodCrashLooping
+            expr: |
+              rate(kube_pod_container_status_restarts_total{namespace=~"trilochan.*"}[5m]) * 60 > 0
+            for: 2m
+            labels:
+              severity: critical
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Pod {{ $labels.pod }} is crash looping"
+              description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has restarted {{ $value | humanize }} times/min for 2 minutes."
+              runbook: "Check logs: kubectl logs {{ $labels.pod }} -n {{ $labels.namespace }} --previous"
+
+          # Pod not ready
+          - alert: PodNotReady
+            expr: |
+              kube_pod_status_ready{condition="true", namespace=~"trilochan.*"} == 0
+            for: 5m
+            labels:
+              severity: warning
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Pod {{ $labels.pod }} not ready"
+              description: "Pod {{ $labels.pod }} in {{ $labels.namespace }} has been not ready for 5 minutes."
+
+          # Pod OOMKilled
+          - alert: PodOOMKilled
+            expr: |
+              kube_pod_container_status_last_terminated_reason{reason="OOMKilled", namespace=~"trilochan.*"} == 1
+            for: 0m
+            labels:
+              severity: critical
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Pod {{ $labels.pod }} was OOMKilled"
+              description: "Container {{ $labels.container }} in pod {{ $labels.pod }} was killed due to out-of-memory."
+
+      - name: trilochan.nodes
+        interval: 60s
+        rules:
+          # Node memory pressure
+          - alert: NodeMemoryPressure
+            expr: |
+              (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 < 15
+            for: 5m
+            labels:
+              severity: warning
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Node {{ $labels.instance }} memory pressure"
+              description: "Node {{ $labels.instance }} has only {{ $value | humanize }}% memory available."
+
+          # Node CPU high
+          - alert: NodeCPUHighUsage
+            expr: |
+              100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+            for: 10m
+            labels:
+              severity: warning
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Node {{ $labels.instance }} CPU above 85%"
+              description: "CPU usage on {{ $labels.instance }} is {{ $value | humanize }}%."
+
+          # Node disk pressure
+          - alert: NodeDiskPressure
+            expr: |
+              (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 20
+            for: 5m
+            labels:
+              severity: warning
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Node {{ $labels.instance }} disk below 20%"
+              description: "Disk on {{ $labels.instance }} at {{ $value | humanize }}% free."
+
+      - name: trilochan.deployments
+        interval: 60s
+        rules:
+          # Deployment replica mismatch
+          - alert: DeploymentReplicasMismatch
+            expr: |
+              kube_deployment_spec_replicas{namespace=~"trilochan.*"}
+              != kube_deployment_status_available_replicas{namespace=~"trilochan.*"}
+            for: 5m
+            labels:
+              severity: warning
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Deployment {{ $labels.deployment }} replicas mismatch"
+              description: "Deployment {{ $labels.deployment }} in {{ $labels.namespace }}: desired != available."
+
+          # Deployment rollout stuck
+          - alert: DeploymentRolloutStuck
+            expr: |
+              kube_deployment_status_condition{condition="Progressing", status="false", namespace=~"trilochan.*"} == 1
+            for: 10m
+            labels:
+              severity: critical
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "Deployment {{ $labels.deployment }} rollout stuck"
+              description: "Deployment {{ $labels.deployment }} has been stuck progressing for 10 minutes."
+
+      - name: trilochan.pvc
+        interval: 60s
+        rules:
+          # PVC high usage
+          - alert: PVCUsageHigh
+            expr: |
+              (kubelet_volume_stats_used_bytes{namespace=~"trilochan.*"}
+              / kubelet_volume_stats_capacity_bytes{namespace=~"trilochan.*"}) * 100 > 80
+            for: 5m
+            labels:
+              severity: warning
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "PVC {{ $labels.persistentvolumeclaim }} usage above 80%"
+              description: "PVC {{ $labels.persistentvolumeclaim }} in {{ $labels.namespace }} is {{ $value | humanize }}% full."
+
+      - name: trilochan.business
+        interval: 30s
+        rules:
+          # High HTTP error rate on backend
+          - alert: HighErrorRate
+            expr: |
+              rate(django_http_responses_total_by_status_total{status=~"5..", namespace=~"trilochan.*"}[5m])
+              / rate(django_http_responses_total_by_status_total{namespace=~"trilochan.*"}[5m]) > 0.05
+            for: 3m
+            labels:
+              severity: critical
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "High HTTP 5xx error rate on Trilochan backend"
+              description: "More than 5% of requests returning 5xx errors for 3 minutes."
+
+          # Slow response time
+          - alert: SlowResponseTime
+            expr: |
+              histogram_quantile(0.95,
+                rate(django_http_requests_latency_seconds_by_view_method_bucket{namespace=~"trilochan.*"}[5m])
+              ) > 2
+            for: 5m
+            labels:
+              severity: warning
+              project: trilochan-bati-chokha
+            annotations:
+              summary: "P95 latency above 2s on Trilochan backend"
+              description: "95th percentile response time is {{ $value | humanize }}s."

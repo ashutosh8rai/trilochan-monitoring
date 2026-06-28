@@ -1,0 +1,173 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: trilochan-monitoring
+  labels:
+    app: grafana
+    project: trilochan-bati-chokha
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus:9090
+        isDefault: true
+        version: 1
+        editable: false
+        jsonData:
+          timeInterval: "15s"
+          queryTimeout: "60s"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-provider
+  namespace: trilochan-monitoring
+  labels:
+    app: grafana
+    project: trilochan-bati-chokha
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: 'trilochan-dashboards'
+        orgId: 1
+        folder: 'Trilochan Bati Chokha'
+        type: file
+        disableDeletion: true
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-trilochan
+  namespace: trilochan-monitoring
+  labels:
+    app: grafana
+    project: trilochan-bati-chokha
+data:
+  trilochan-cluster.json: |
+    {
+      "title": "Trilochan Bati Chokha — Cluster Health",
+      "uid": "trilochan-cluster",
+      "tags": ["trilochan", "kubernetes"],
+      "timezone": "Asia/Kolkata",
+      "refresh": "30s",
+      "time": { "from": "now-1h", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Node CPU Usage %",
+          "type": "timeseries",
+          "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+          "targets": [{
+            "expr": "100 - (avg by(instance) (rate(node_cpu_seconds_total{mode='idle'}[5m])) * 100)",
+            "legendFormat": "{{ instance }}"
+          }],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "thresholds": {
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "yellow", "value": 70 },
+                  { "color": "red", "value": 85 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 2,
+          "title": "Node Memory Available %",
+          "type": "timeseries",
+          "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+          "targets": [{
+            "expr": "(node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100",
+            "legendFormat": "{{ instance }}"
+          }],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "thresholds": {
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "yellow", "value": 20 },
+                  { "color": "green", "value": 40 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 3,
+          "title": "Pod Restart Rate (trilochan namespaces)",
+          "type": "timeseries",
+          "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+          "targets": [{
+            "expr": "rate(kube_pod_container_status_restarts_total{namespace=~'trilochan.*'}[5m]) * 60",
+            "legendFormat": "{{ pod }} / {{ container }}"
+          }]
+        },
+        {
+          "id": 4,
+          "title": "Deployment Available Replicas",
+          "type": "stat",
+          "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+          "targets": [{
+            "expr": "kube_deployment_status_available_replicas{namespace=~'trilochan.*'}",
+            "legendFormat": "{{ deployment }}"
+          }]
+        },
+        {
+          "id": 5,
+          "title": "PVC Usage % (trilochan)",
+          "type": "gauge",
+          "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+          "targets": [{
+            "expr": "(kubelet_volume_stats_used_bytes{namespace=~'trilochan.*'} / kubelet_volume_stats_capacity_bytes{namespace=~'trilochan.*'}) * 100",
+            "legendFormat": "{{ persistentvolumeclaim }}"
+          }],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100,
+              "thresholds": {
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "yellow", "value": 60 },
+                  { "color": "red", "value": 80 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": 6,
+          "title": "Active Alerts",
+          "type": "alertlist",
+          "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+          "options": {
+            "alertName": "",
+            "dashboardAlerts": false,
+            "maxItems": 20,
+            "stateFilter": {
+              "firing": true,
+              "pending": true,
+              "noData": false,
+              "normal": false,
+              "error": false
+            }
+          }
+        }
+      ]
+    }

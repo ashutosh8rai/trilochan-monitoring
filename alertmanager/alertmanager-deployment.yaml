@@ -1,0 +1,249 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alertmanager-pvc
+  namespace: trilochan-monitoring
+  labels:
+    app: alertmanager
+    project: trilochan-bati-chokha
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  namespace: trilochan-monitoring
+  labels:
+    app: alertmanager
+    project: trilochan-bati-chokha
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager
+  template:
+    metadata:
+      labels:
+        app: alertmanager
+        project: trilochan-bati-chokha
+    spec:
+      securityContext:
+        fsGroup: 65534
+        runAsNonRoot: true
+        runAsUser: 65534
+      initContainers:
+        - name: fix-permissions
+          image: busybox:1.36
+          command: ["sh", "-c", "chown -R 65534:65534 /alertmanager"]
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: alertmanager-storage
+              mountPath: /alertmanager
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.27.0
+          args:
+            - "--config.file=/etc/alertmanager/alertmanager.yml"
+            - "--storage.path=/alertmanager"
+            - "--web.listen-address=:9093"
+            - "--cluster.listen-address="
+          ports:
+            - containerPort: 9093
+              name: web
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9093
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: 9093
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          volumeMounts:
+            - name: alertmanager-config
+              mountPath: /etc/alertmanager/alertmanager.yml
+              subPath: alertmanager.yml
+            - name: alertmanager-templates
+              mountPath: /etc/alertmanager/templates/alertmanager.tmpl
+              subPath: alertmanager.tmpl
+            - name: alertmanager-storage
+              mountPath: /alertmanager
+      volumes:
+        - name: alertmanager-config
+          configMap:
+            name: alertmanager-config
+            items:
+              - key: alertmanager.yml
+                path: alertmanager.yml
+        - name: alertmanager-templates
+          configMap:
+            name: alertmanager-config
+            items:
+              - key: alertmanager.tmpl
+                path: alertmanager.tmpl
+        - name: alertmanager-storage
+          persistentVolumeClaim:
+            claimName: alertmanager-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: trilochan-monitoring
+  labels:
+    app: alertmanager
+    project: trilochan-bati-chokha
+spec:
+  selector:
+    app: alertmanager
+  type: ClusterIP
+  ports:
+    - name: web
+      port: 9093
+      targetPort: 9093
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager-nodeport
+  namespace: trilochan-monitoring
+  labels:
+    app: alertmanager
+    project: trilochan-bati-chokha
+spec:
+  selector:
+    app: alertmanager
+  type: NodePort
+  ports:
+    - name: web
+      port: 9093
+      targetPort: 9093
+      nodePort: 30093
+
+---
+# Webhook Receiver (Python Flask app as Deployment)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-webhook-receiver
+  namespace: trilochan-monitoring
+  labels:
+    app: alert-webhook-receiver
+    project: trilochan-bati-chokha
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alert-webhook-receiver
+  template:
+    metadata:
+      labels:
+        app: alert-webhook-receiver
+        project: trilochan-bati-chokha
+    spec:
+      containers:
+        - name: webhook-receiver
+          image: python:3.11-slim
+          command:
+            - sh
+            - -c
+            - |
+              pip install flask --quiet && python /app/webhook.py
+          ports:
+            - containerPort: 5001
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: webhook-script
+              mountPath: /app
+      volumes:
+        - name: webhook-script
+          configMap:
+            name: webhook-receiver-script
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: webhook-receiver-script
+  namespace: trilochan-monitoring
+  labels:
+    app: alert-webhook-receiver
+    project: trilochan-bati-chokha
+data:
+  webhook.py: |
+    from flask import Flask, request, jsonify
+    import json, datetime, os
+
+    app = Flask(__name__)
+    alerts_store = []
+
+    @app.route('/alert', methods=['POST'])
+    def receive_alert():
+        data = request.get_json()
+        timestamp = datetime.datetime.utcnow().isoformat()
+        entry = {"received_at": timestamp, "payload": data}
+        alerts_store.append(entry)
+        print(f"[{timestamp}] Alert received: {json.dumps(data, indent=2)}")
+        return jsonify({"status": "received"}), 200
+
+    @app.route('/alert/critical', methods=['POST'])
+    def receive_critical():
+        data = request.get_json()
+        timestamp = datetime.datetime.utcnow().isoformat()
+        entry = {"received_at": timestamp, "severity": "CRITICAL", "payload": data}
+        alerts_store.append(entry)
+        print(f"[{timestamp}] *** CRITICAL ALERT ***: {json.dumps(data, indent=2)}")
+        return jsonify({"status": "received", "priority": "critical"}), 200
+
+    @app.route('/alerts', methods=['GET'])
+    def list_alerts():
+        return jsonify({"count": len(alerts_store), "alerts": alerts_store[-50:]})
+
+    @app.route('/health', methods=['GET'])
+    def health():
+        return jsonify({"status": "ok", "alerts_received": len(alerts_store)})
+
+    if __name__ == '__main__':
+        app.run(host='0.0.0.0', port=5001)
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-webhook-receiver
+  namespace: trilochan-monitoring
+  labels:
+    app: alert-webhook-receiver
+    project: trilochan-bati-chokha
+spec:
+  selector:
+    app: alert-webhook-receiver
+  ports:
+    - port: 5001
+      targetPort: 5001

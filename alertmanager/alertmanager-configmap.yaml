@@ -1,0 +1,90 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: trilochan-monitoring
+  labels:
+    app: alertmanager
+    project: trilochan-bati-chokha
+data:
+  alertmanager.yml: |
+    global:
+      resolve_timeout: 5m
+      smtp_smarthost: 'smtp.gmail.com:587'
+      smtp_from: 'alerts@trilochan-bati-chokha.local'
+      smtp_auth_username: ''       # Fill in with your email
+      smtp_auth_password: ''       # Fill in with app password
+      smtp_require_tls: true
+
+    templates:
+      - '/etc/alertmanager/templates/*.tmpl'
+
+    route:
+      group_by: ['alertname', 'namespace', 'severity']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 3h
+      receiver: 'trilochan-webhook'
+      routes:
+        # Critical alerts - immediate
+        - match:
+            severity: critical
+          receiver: 'trilochan-critical'
+          group_wait: 10s
+          repeat_interval: 1h
+
+        # Warning alerts
+        - match:
+            severity: warning
+          receiver: 'trilochan-webhook'
+          group_wait: 1m
+          repeat_interval: 4h
+
+        # Business metric alerts
+        - match:
+            project: trilochan-bati-chokha
+          receiver: 'trilochan-webhook'
+
+    inhibit_rules:
+      # If node is down, suppress pod alerts for that node
+      - source_match:
+          alertname: NodeNotReady
+        target_match_re:
+          alertname: PodCrashLooping|PodNotReady
+        equal: ['instance']
+
+    receivers:
+      - name: 'trilochan-webhook'
+        webhook_configs:
+          - url: 'http://alert-webhook-receiver:5001/alert'
+            send_resolved: true
+            http_config:
+              timeout: 10s
+
+      - name: 'trilochan-critical'
+        webhook_configs:
+          - url: 'http://alert-webhook-receiver:5001/alert/critical'
+            send_resolved: true
+        # Uncomment and fill to add email for critical:
+        # email_configs:
+        #   - to: 'ashutosh@trilochan-bati-chokha.local'
+        #     subject: '[CRITICAL] {{ .GroupLabels.alertname }} - Trilochan K8s'
+        #     body: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+
+  alertmanager.tmpl: |
+    {{ define "trilochan.title" }}
+    [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}]
+    {{ .GroupLabels.SortedPairs.Values | join " " }} — Trilochan Bati Chokha
+    {{ end }}
+
+    {{ define "trilochan.text" }}
+    {{ range .Alerts }}
+    *Alert:* {{ .Annotations.summary }}
+    *Project:* {{ .Labels.project }}
+    *Severity:* {{ .Labels.severity }}
+    *Description:* {{ .Annotations.description }}
+    *Runbook:* {{ .Annotations.runbook }}
+    *Starts:* {{ .StartsAt | since }}
+    {{ end }}
+    {{ end }}

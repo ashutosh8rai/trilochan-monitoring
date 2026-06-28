@@ -1,0 +1,25 @@
+# Secrets — never commit real passwords
+k8s/grafana/grafana-secret-real.yaml
+*.env
+.env.*
+secrets/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Python
+__pycache__/
+*.pyc
+
+# Prometheus data
+prometheus-data/
+
+# KIND kubeconfig
+kubeconfig-kind.yaml

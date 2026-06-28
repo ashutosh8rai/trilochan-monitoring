@@ -1,0 +1,195 @@
+name: Trilochan Monitoring — CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  NAMESPACE: trilochan-monitoring
+  PROJECT: trilochan-bati-chokha
+
+jobs:
+  # ── JOB 1: Lint & Validate YAML ──────────────────────────────────────────
+  lint-yaml:
+    name: Lint Kubernetes YAML
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install yamllint
+        run: pip install yamllint
+
+      - name: Lint YAML files
+        run: |
+          yamllint -d "{extends: relaxed, rules: {line-length: {max: 160}}}" k8s/
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'v1.29.0'
+
+      - name: Dry-run validate manifests (namespace)
+        run: |
+          kubectl apply --dry-run=client -f k8s/namespace/namespace.yaml
+
+      - name: Dry-run validate RBAC
+        run: |
+          kubectl apply --dry-run=client -f k8s/rbac/rbac.yaml
+
+  # ── JOB 2: Validate Prometheus Rules ─────────────────────────────────────
+  validate-prom-rules:
+    name: Validate Prometheus Alert Rules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download promtool
+        run: |
+          PROM_VERSION="2.51.0"
+          wget -q "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.linux-amd64.tar.gz"
+          tar -xzf "prometheus-${PROM_VERSION}.linux-amd64.tar.gz"
+          sudo mv "prometheus-${PROM_VERSION}.linux-amd64/promtool" /usr/local/bin/
+
+      - name: Extract and validate alert rules
+        run: |
+          # Extract the rules YAML from the ConfigMap data field
+          python3 - <<'EOF'
+          import yaml, sys
+
+          with open("k8s/prometheus/prometheus-configmap.yaml") as f:
+              docs = list(yaml.safe_load_all(f))
+
+          for doc in docs:
+              if doc and doc.get("metadata", {}).get("name") == "prometheus-rules":
+                  rules_yaml = doc["data"]["trilochan-alerts.yaml"]
+                  with open("/tmp/trilochan-alerts.yaml", "w") as out:
+                      out.write(rules_yaml)
+                  print("Extracted alert rules successfully")
+                  sys.exit(0)
+
+          print("Rules ConfigMap not found")
+          sys.exit(1)
+          EOF
+
+          promtool check rules /tmp/trilochan-alerts.yaml
+
+  # ── JOB 3: HTML Dashboard Validation ─────────────────────────────────────
+  validate-dashboard:
+    name: Validate HTML Dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install html5validator
+        run: pip install html5validator
+
+      - name: Validate HTML
+        run: html5validator --root dashboard/ --also-check-css
+
+      - name: Check dashboard file exists
+        run: |
+          test -f dashboard/index.html && echo "✅ dashboard/index.html found"
+
+  # ── JOB 4: KIND Deploy Test ───────────────────────────────────────────────
+  kind-deploy-test:
+    name: KIND Deploy Smoke Test
+    runs-on: ubuntu-latest
+    needs: [lint-yaml, validate-prom-rules]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up KIND
+        uses: engineerd/setup-kind@v0.5.0
+        with:
+          version: v0.22.0
+          config: |
+            kind: Cluster
+            apiVersion: kind.x-k8s.io/v1alpha4
+            nodes:
+              - role: control-plane
+              - role: worker
+              - role: worker
+
+      - name: Verify KIND cluster
+        run: kubectl get nodes
+
+      - name: Create namespace
+        run: kubectl apply -f k8s/namespace/namespace.yaml
+
+      - name: Apply RBAC
+        run: kubectl apply -f k8s/rbac/rbac.yaml
+
+      - name: Apply Prometheus ConfigMaps
+        run: kubectl apply -f k8s/prometheus/prometheus-configmap.yaml
+
+      - name: Apply Alertmanager ConfigMaps
+        run: kubectl apply -f k8s/alertmanager/alertmanager-configmap.yaml
+
+      - name: Apply Grafana ConfigMaps
+        run: |
+          kubectl apply -f k8s/grafana/grafana-configmap.yaml
+          kubectl apply -f k8s/grafana/grafana-deployment.yaml
+
+      - name: Deploy Prometheus
+        run: kubectl apply -f k8s/prometheus/prometheus-deployment.yaml
+
+      - name: Deploy Alertmanager
+        run: kubectl apply -f k8s/alertmanager/alertmanager-deployment.yaml
+
+      - name: Wait for Prometheus
+        run: |
+          kubectl rollout status deployment/prometheus \
+            -n trilochan-monitoring --timeout=120s
+
+      - name: Wait for Alertmanager
+        run: |
+          kubectl rollout status deployment/alertmanager \
+            -n trilochan-monitoring --timeout=120s
+
+      - name: Wait for Grafana
+        run: |
+          kubectl rollout status deployment/grafana \
+            -n trilochan-monitoring --timeout=120s
+
+      - name: Verify all pods running
+        run: |
+          kubectl get pods -n trilochan-monitoring
+          RUNNING=$(kubectl get pods -n trilochan-monitoring \
+            --field-selector=status.phase=Running --no-headers | wc -l)
+          echo "Running pods: $RUNNING"
+          [ "$RUNNING" -ge 3 ] && echo "✅ Minimum pods running" || exit 1
+
+      - name: Smoke test Prometheus API
+        run: |
+          kubectl port-forward svc/prometheus 9090:9090 \
+            -n trilochan-monitoring &
+          sleep 5
+          curl -sf http://localhost:9090/-/ready && echo "✅ Prometheus ready"
+          curl -sf http://localhost:9090/api/v1/rules | python3 -c \
+            "import sys,json; d=json.load(sys.stdin); print(f\"Rules loaded: {len(d['data']['groups'])} groups\")"
+
+      - name: Smoke test Alertmanager API
+        run: |
+          kubectl port-forward svc/alertmanager 9093:9093 \
+            -n trilochan-monitoring &
+          sleep 5
+          curl -sf http://localhost:9093/-/ready && echo "✅ Alertmanager ready"
+
+      - name: Final status
+        if: always()
+        run: |
+          echo "=== Pods ==="
+          kubectl get pods -n trilochan-monitoring -o wide
+          echo "=== Services ==="
+          kubectl get svc -n trilochan-monitoring
+          echo "=== PVCs ==="
+          kubectl get pvc -n trilochan-monitoring
+          echo "=== Events ==="
+          kubectl get events -n trilochan-monitoring \
+            --sort-by=.lastTimestamp | tail -20

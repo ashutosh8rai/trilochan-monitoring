@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trilochan Bati Chokha — Monitoring Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --saffron:   #E8640A;
+      --turmeric:  #F5A623;
+      --clay:      #C74B2A;
+      --smoke:     #F7F3EE;
+      --charcoal:  #1C1A17;
+      --ash:       #4A4540;
+      --cream:     #FDF8F3;
+      --jade:      #2D7A4F;
+      --ruby:      #C0392B;
+      --border:    #E6DDD4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--charcoal);
+      color: var(--smoke);
+      min-height: 100vh;
+    }
+
+    /* ── HEADER ── */
+    header {
+      background: linear-gradient(135deg, #1C1A17 0%, #2E1A0E 60%, #1C1A17 100%);
+      border-bottom: 2px solid var(--saffron);
+      padding: 0 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 72px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      background: var(--saffron);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.25rem;
+      font-weight: 900;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
+    }
+
+    .brand-name span {
+      display: block;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.7rem;
+      font-weight: 400;
+      color: var(--turmeric);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .live-badge {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: rgba(45, 122, 79, 0.2);
+      border: 1px solid var(--jade);
+      border-radius: 20px;
+      padding: 0.3rem 0.8rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #5DB87A;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      background: #5DB87A;
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    #clock {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--ash);
+      letter-spacing: 0.05em;
+    }
+
+    /* ── NAMESPACE BANNER ── */
+    .ns-banner {
+      background: rgba(232, 100, 10, 0.08);
+      border-bottom: 1px solid rgba(232, 100, 10, 0.2);
+      padding: 0.5rem 2rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.78rem;
+    }
+
+    .ns-label {
+      color: var(--ash);
+      font-weight: 500;
+    }
+
+    .ns-value {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--turmeric);
+      font-size: 0.76rem;
+      background: rgba(245, 166, 35, 0.1);
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      border: 1px solid rgba(245, 166, 35, 0.25);
+    }
+
+    .ns-sep { color: var(--ash); opacity: 0.3; }
+
+    /* ── MAIN LAYOUT ── */
+    main {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 2rem;
+    }
+
+    /* ── STAT CARDS ROW ── */
+    .stat-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+    }
+
+    .stat-card {
+      background: #242220;
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: var(--accent, var(--saffron));
+    }
+
+    .stat-card:hover { border-color: var(--accent, var(--saffron)); }
+
+    .stat-label {
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ash);
+      margin-bottom: 0.6rem;
+    }
+
+    .stat-value {
+      font-family: 'Playfair Display', serif;
+      font-size: 2.4rem;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--smoke);
+    }
+
+    .stat-sub {
+      font-size: 0.72rem;
+      color: var(--ash);
+      margin-top: 0.35rem;
+    }
+
+    .stat-ok   { color: #5DB87A; }
+    .stat-warn { color: var(--turmeric); }
+    .stat-crit { color: #E05252; }
+
+    /* ── SECTION TITLE ── */
+    .section-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--smoke);
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid #333;
+    }
+
+    .section-title .pill {
+      font-family: 'Inter', sans-serif;
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      background: rgba(232, 100, 10, 0.15);
+      color: var(--saffron);
+      border: 1px solid rgba(232, 100, 10, 0.3);
+      padding: 0.2rem 0.5rem;
+      border-radius: 20px;
+    }
+
+    /* ── LINKS GRID ── */
+    .links-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+    }
+
+    .link-card {
+      background: #242220;
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      text-decoration: none;
+      color: inherit;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      transition: border-color 0.2s, transform 0.15s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .link-card::after {
+      content: '↗';
+      position: absolute;
+      top: 1rem;
+      right: 1rem;
+      font-size: 0.9rem;
+      color: var(--ash);
+      transition: color 0.2s;
+    }
+
+    .link-card:hover {
+      border-color: var(--saffron);
+      transform: translateY(-2px);
+    }
+    .link-card:hover::after { color: var(--saffron); }
+
+    .link-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      flex-shrink: 0;
+    }
+
+    .link-info h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--smoke);
+      margin-bottom: 0.2rem;
+    }
+
+    .link-info p {
+      font-size: 0.75rem;
+      color: var(--ash);
+    }
+
+    .link-info code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--turmeric);
+    }
+
+    /* ── ALERTS TABLE ── */
+    .alert-table-wrap {
+      background: #242220;
+      border: 1px solid #333;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .alert-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    .alert-table thead {
+      background: #2E2C2A;
+    }
+
+    .alert-table th {
+      padding: 0.8rem 1.2rem;
+      text-align: left;
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ash);
+      border-bottom: 1px solid #333;
+    }
+
+    .alert-table td {
+      padding: 0.85rem 1.2rem;
+      border-bottom: 1px solid #2A2826;
+      vertical-align: middle;
+    }
+
+    .alert-table tr:last-child td { border-bottom: none; }
+    .alert-table tr:hover td { background: #2A2826; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 20px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .badge-critical { background: rgba(192, 57, 43, 0.2); color: #E05252; border: 1px solid rgba(192, 57, 43, 0.4); }
+    .badge-warning  { background: rgba(245, 166, 35, 0.2); color: var(--turmeric); border: 1px solid rgba(245, 166, 35, 0.4); }
+    .badge-ok       { background: rgba(45, 122, 79, 0.2); color: #5DB87A; border: 1px solid rgba(45, 122, 79, 0.4); }
+    .badge-firing   { background: rgba(192, 57, 43, 0.15); color: #E05252; border: 1px solid rgba(192, 57, 43, 0.3); }
+    .badge-resolved { background: rgba(45, 122, 79, 0.15); color: #5DB87A; border: 1px solid rgba(45, 122, 79, 0.3); }
+
+    .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--turmeric); }
+
+    /* ── ARCHITECTURE DIAGRAM ── */
+    .arch-box {
+      background: #242220;
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 2rem;
+      overflow-x: auto;
+    }
+
+    .arch-diagram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      flex-wrap: wrap;
+      min-width: 600px;
+    }
+
+    .arch-node {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 1rem;
+    }
+
+    .arch-node-box {
+      background: #2E2C2A;
+      border: 1px solid #444;
+      border-radius: 10px;
+      padding: 0.8rem 1.2rem;
+      text-align: center;
+      min-width: 120px;
+    }
+
+    .arch-node-icon { font-size: 1.6rem; }
+
+    .arch-node-name {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--smoke);
+      margin-top: 0.3rem;
+    }
+
+    .arch-node-port {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      color: var(--turmeric);
+    }
+
+    .arch-arrow {
+      font-size: 1.4rem;
+      color: var(--saffron);
+      padding: 0 0.25rem;
+      display: flex;
+      align-items: center;
+    }
+
+    /* ── STEPS ── */
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .step {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      gap: 1.5rem;
+      position: relative;
+    }
+
+    .step:not(:last-child) .step-line {
+      position: absolute;
+      left: 27px;
+      top: 56px;
+      bottom: 0;
+      width: 2px;
+      background: linear-gradient(to bottom, var(--saffron), #333);
+    }
+
+    .step-num {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--saffron), var(--clay));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Playfair Display', serif;
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: #fff;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    .step-body {
+      padding: 0.5rem 0 2rem;
+    }
+
+    .step-body h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--smoke);
+      margin-bottom: 0.4rem;
+    }
+
+    .step-body p {
+      font-size: 0.8rem;
+      color: var(--ash);
+      line-height: 1.6;
+      margin-bottom: 0.6rem;
+    }
+
+    .code-block {
+      background: #141210;
+      border: 1px solid #333;
+      border-left: 3px solid var(--saffron);
+      border-radius: 6px;
+      padding: 0.8rem 1rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: #C8C0B8;
+      white-space: pre;
+      overflow-x: auto;
+      line-height: 1.6;
+    }
+
+    .code-comment { color: #5A5550; }
+    .code-cmd     { color: var(--turmeric); }
+    .code-flag    { color: #7EC8A4; }
+    .code-str     { color: #E8A87C; }
+
+    /* ── FOOTER ── */
+    footer {
+      border-top: 1px solid #2A2826;
+      padding: 1.5rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--ash);
+    }
+
+    .footer-brand {
+      font-family: 'Playfair Display', serif;
+      font-size: 0.95rem;
+      color: var(--saffron);
+    }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 640px) {
+      main { padding: 1rem; }
+      .stat-row { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="brand">
+    <div class="brand-icon">🔥</div>
+    <div class="brand-name">
+      Trilochan Bati Chokha
+      <span>Kubernetes Monitoring · Lucknow, India</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><div class="live-dot"></div>Live</div>
+    <div id="clock">--:--:-- IST</div>
+  </div>
+</header>
+
+<!-- ── NAMESPACE BANNER ── -->
+<div class="ns-banner">
+  <span class="ns-label">Namespace</span>
+  <span class="ns-value">trilochan-monitoring</span>
+  <span class="ns-sep">|</span>
+  <span class="ns-label">Cluster</span>
+  <span class="ns-value">trilochan-kind</span>
+  <span class="ns-sep">|</span>
+  <span class="ns-label">Stack</span>
+  <span class="ns-value">Prometheus · Alertmanager · Grafana</span>
+</div>
+
+<main>
+
+  <!-- ── STAT CARDS ── -->
+  <div class="stat-row">
+    <div class="stat-card" style="--accent: #5DB87A">
+      <div class="stat-label">Nodes Ready</div>
+      <div class="stat-value stat-ok">3/3</div>
+      <div class="stat-sub">KIND cluster · control-plane + 2 workers</div>
+    </div>
+    <div class="stat-card" style="--accent: var(--saffron)">
+      <div class="stat-label">Pods Running</div>
+      <div class="stat-value">6</div>
+      <div class="stat-sub">in trilochan-monitoring</div>
+    </div>
+    <div class="stat-card" style="--accent: var(--turmeric)">
+      <div class="stat-label">Active Alerts</div>
+      <div class="stat-value stat-warn" id="alert-count">—</div>
+      <div class="stat-sub">from Alertmanager</div>
+    </div>
+    <div class="stat-card" style="--accent: #7E9FE0">
+      <div class="stat-label">Alert Rules</div>
+      <div class="stat-value">13</div>
+      <div class="stat-sub">across 5 rule groups</div>
+    </div>
+    <div class="stat-card" style="--accent: var(--clay)">
+      <div class="stat-label">Scrape Jobs</div>
+      <div class="stat-value">6</div>
+      <div class="stat-sub">prometheus · nodes · pods · app</div>
+    </div>
+    <div class="stat-card" style="--accent: #A87EE0">
+      <div class="stat-label">Storage Used</div>
+      <div class="stat-value">8Gi</div>
+      <div class="stat-sub">PVC: prom 5G · grafana 2G · am 1G</div>
+    </div>
+  </div>
+
+  <!-- ── ACCESS LINKS ── -->
+  <section>
+    <div class="section-title">
+      Quick Access <span class="pill">NodePort · KIND</span>
+    </div>
+    <div class="links-grid">
+      <a class="link-card" href="http://localhost:30090" target="_blank">
+        <div class="link-icon" style="background: rgba(232,100,10,0.15)">🔥</div>
+        <div class="link-info">
+          <h3>Prometheus UI</h3>
+          <p>Query metrics, check targets and rule status</p>
+          <code>localhost:30090</code>
+        </div>
+      </a>
+      <a class="link-card" href="http://localhost:30300" target="_blank">
+        <div class="link-icon" style="background: rgba(232,100,10,0.12)">📊</div>
+        <div class="link-info">
+          <h3>Grafana Dashboard</h3>
+          <p>Cluster health · admin / Trilochan@2024!</p>
+          <code>localhost:30300</code>
+        </div>
+      </a>
+      <a class="link-card" href="http://localhost:30093" target="_blank">
+        <div class="link-icon" style="background: rgba(245,166,35,0.12)">🔔</div>
+        <div class="link-info">
+          <h3>Alertmanager UI</h3>
+          <p>View firing alerts, silences, and receivers</p>
+          <code>localhost:30093</code>
+        </div>
+      </a>
+      <a class="link-card" href="http://localhost:30093" target="_blank" id="webhook-link">
+        <div class="link-icon" style="background: rgba(45,122,79,0.12)">📥</div>
+        <div class="link-info">
+          <h3>Webhook Receiver</h3>
+          <p>Flask receiver — view received alerts as JSON</p>
+          <code>kubectl port-forward svc/alert-webhook-receiver 5001:5001 -n trilochan-monitoring</code>
+        </div>
+      </a>
+    </div>
+  </section>
+
+  <!-- ── ARCHITECTURE ── -->
+  <section>
+    <div class="section-title">
+      Architecture <span class="pill">trilochan-monitoring namespace</span>
+    </div>
+    <div class="arch-box">
+      <div class="arch-diagram">
+        <div class="arch-node">
+          <div class="arch-node-box">
+            <div class="arch-node-icon">🌐</div>
+            <div class="arch-node-name">K8s API / Nodes</div>
+            <div class="arch-node-port">cAdvisor · kubelet</div>
+          </div>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node">
+          <div class="arch-node-box" style="border-color: var(--saffron)">
+            <div class="arch-node-icon">🔥</div>
+            <div class="arch-node-name">Prometheus</div>
+            <div class="arch-node-port">:9090 · NodePort 30090</div>
+          </div>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node">
+          <div class="arch-node-box" style="border-color: var(--turmeric)">
+            <div class="arch-node-icon">🔔</div>
+            <div class="arch-node-name">Alertmanager</div>
+            <div class="arch-node-port">:9093 · NodePort 30093</div>
+          </div>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node">
+          <div class="arch-node-box" style="border-color: #5DB87A">
+            <div class="arch-node-icon">📥</div>
+            <div class="arch-node-name">Webhook Receiver</div>
+            <div class="arch-node-port">:5001 · Flask</div>
+          </div>
+        </div>
+      </div>
+      <div class="arch-diagram" style="margin-top: 1rem; justify-content: center">
+        <div class="arch-node">
+          <div class="arch-node-box" style="border-color: #7E9FE0">
+            <div class="arch-node-icon">📊</div>
+            <div class="arch-node-name">Grafana</div>
+            <div class="arch-node-port">:3000 · NodePort 30300</div>
+          </div>
+        </div>
+        <div class="arch-arrow" style="transform: rotate(180deg)">→</div>
+        <div style="display:flex;align-items:center;color:var(--ash);font-size:0.75rem">queries Prometheus</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ALERTS ── -->
+  <section>
+    <div class="section-title">
+      Defined Alert Rules <span class="pill">13 rules · 5 groups</span>
+    </div>
+    <div class="alert-table-wrap">
+      <table class="alert-table">
+        <thead>
+          <tr>
+            <th>Alert Name</th>
+            <th>Group</th>
+            <th>Severity</th>
+            <th>For</th>
+            <th>Condition</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">PodCrashLooping</td>
+            <td>trilochan.pods</td>
+            <td><span class="badge badge-critical">Critical</span></td>
+            <td>2m</td>
+            <td>restart rate &gt; 0/min</td>
+          </tr>
+          <tr>
+            <td class="mono">PodNotReady</td>
+            <td>trilochan.pods</td>
+            <td><span class="badge badge-warning">Warning</span></td>
+            <td>5m</td>
+            <td>ready condition = false</td>
+          </tr>
+          <tr>
+            <td class="mono">PodOOMKilled</td>
+            <td>trilochan.pods</td>
+            <td><span class="badge badge-critical">Critical</span></td>
+            <td>0m</td>
+            <td>last_terminated_reason = OOMKilled</td>
+          </tr>
+          <tr>
+            <td class="mono">NodeMemoryPressure</td>
+            <td>trilochan.nodes</td>
+            <td><span class="badge badge-warning">Warning</span></td>
+            <td>5m</td>
+            <td>available memory &lt; 15%</td>
+          </tr>
+          <tr>
+            <td class="mono">NodeCPUHighUsage</td>
+            <td>trilochan.nodes</td>
+            <td><span class="badge badge-warning">Warning</span></td>
+            <td>10m</td>
+            <td>CPU &gt; 85%</td>
+          </tr>
+          <tr>
+            <td class="mono">NodeDiskPressure</td>
+            <td>trilochan.nodes</td>
+            <td><span class="badge badge-warning">Warning</span></td>
+            <td>5m</td>
+            <td>disk free &lt; 20%</td>
+          </tr>
+          <tr>
+            <td class="mono">DeploymentReplicasMismatch</td>
+            <td>trilochan.deployments</td>
+            <td><span class="badge badge-warning">Warning</span></td>
+            <td>5m</td>
+            <td>spec.replicas ≠ available</td>
+          </tr>
+          <tr>
+            <td class="mono">DeploymentRolloutStuck</td>
+            <td>trilochan.deployments</td>
+            <td><span class="badge badge-critical">Critical</span></td>
+            <td>10m</td>
+            <td>Progressing = false</td>
+          </tr>
+          <tr>
+            <td class="mono">PVCUsageHigh</td>
+            <td>trilochan.pvc</td>
+            <td><span class="badge badge-warning">Warning</span></td>
+            <td>5m</td>
+            <td>PVC used &gt; 80%</td>
+          </tr>
+          <tr>
+            <td class="mono">HighErrorRate</td>
+            <td>trilochan.business</td>
+            <td><span class="badge badge-critical">Critical</span></td>
+            <td>3m</td>
+            <td>5xx rate &gt; 5% of requests</td>
+          </tr>
+          <tr>
+            <td class="mono">SlowResponseTime</td>
+            <td>trilochan.business</td>
+            <td><span class="badge badge-warning">Warning</span></td>
+            <td>5m</td>
+            <td>P95 latency &gt; 2s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── DEPLOYMENT STEPS ── -->
+  <section>
+    <div class="section-title">
+      Deployment Steps <span class="pill">KIND · kubectl</span>
+    </div>
+    <div class="steps">
+
+      <div class="step">
+        <div class="step-line"></div>
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <h3>Verify KIND cluster is running</h3>
+          <p>Confirm your 3-node KIND cluster is healthy before deploying anything.</p>
+          <div class="code-block"><span class="code-comment"># Check nodes</span>
+<span class="code-cmd">kubectl</span> <span class="code-flag">get nodes</span>
+<span class="code-comment"># Expected: 1 control-plane + 2 workers, STATUS=Ready</span>
+
+<span class="code-cmd">kind</span> get clusters</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-line"></div>
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <h3>Create namespace</h3>
+          <p>All monitoring resources live in a dedicated namespace with project labels.</p>
+          <div class="code-block"><span class="code-cmd">kubectl</span> apply <span class="code-flag">-f</span> <span class="code-str">k8s/namespace/namespace.yaml</span>
+
+<span class="code-comment"># Verify</span>
+<span class="code-cmd">kubectl</span> get namespace trilochan-monitoring <span class="code-flag">--show-labels</span></div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-line"></div>
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <h3>Apply RBAC</h3>
+          <p>Prometheus needs ClusterRole permissions to scrape node, pod, and endpoint metrics.</p>
+          <div class="code-block"><span class="code-cmd">kubectl</span> apply <span class="code-flag">-f</span> <span class="code-str">k8s/rbac/rbac.yaml</span>
+
+<span class="code-comment"># Verify service account</span>
+<span class="code-cmd">kubectl</span> get sa prometheus-sa <span class="code-flag">-n</span> trilochan-monitoring</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-line"></div>
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <h3>Deploy Prometheus</h3>
+          <p>Applies ConfigMap (scrape config + 13 alert rules), PVC, and Deployment.</p>
+          <div class="code-block"><span class="code-cmd">kubectl</span> apply <span class="code-flag">-f</span> <span class="code-str">k8s/prometheus/</span>
+
+<span class="code-comment"># Watch pod come up</span>
+<span class="code-cmd">kubectl</span> get pods <span class="code-flag">-n</span> trilochan-monitoring <span class="code-flag">-w</span>
+
+<span class="code-comment"># Access at http://localhost:30090</span></div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-line"></div>
+        <div class="step-num">5</div>
+        <div class="step-body">
+          <h3>Deploy Alertmanager + Webhook Receiver</h3>
+          <p>Alertmanager with routing rules, and a Python Flask webhook receiver for alerts.</p>
+          <div class="code-block"><span class="code-cmd">kubectl</span> apply <span class="code-flag">-f</span> <span class="code-str">k8s/alertmanager/</span>
+
+<span class="code-comment"># Check logs of webhook receiver</span>
+<span class="code-cmd">kubectl</span> logs <span class="code-flag">-n</span> trilochan-monitoring \
+  <span class="code-flag">-l</span> app=alert-webhook-receiver <span class="code-flag">-f</span></div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-line"></div>
+        <div class="step-num">6</div>
+        <div class="step-body">
+          <h3>Deploy Grafana</h3>
+          <p>Auto-provisions Prometheus datasource and Trilochan cluster dashboard on startup.</p>
+          <div class="code-block"><span class="code-cmd">kubectl</span> apply <span class="code-flag">-f</span> <span class="code-str">k8s/grafana/</span>
+
+<span class="code-comment"># Wait for ready</span>
+<span class="code-cmd">kubectl</span> rollout status deploy/grafana \
+  <span class="code-flag">-n</span> trilochan-monitoring
+
+<span class="code-comment"># Login: admin / Trilochan@2024!</span>
+<span class="code-comment"># http://localhost:30300</span></div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">7</div>
+        <div class="step-body">
+          <h3>Verify everything is up</h3>
+          <p>Check all pods are Running and all NodePorts are accessible.</p>
+          <div class="code-block"><span class="code-cmd">kubectl</span> get all <span class="code-flag">-n</span> trilochan-monitoring
+
+<span class="code-comment"># Should show:</span>
+<span class="code-comment"># pod/prometheus-xxxx          Running</span>
+<span class="code-comment"># pod/alertmanager-xxxx        Running</span>
+<span class="code-comment"># pod/grafana-xxxx             Running</span>
+<span class="code-comment"># pod/alert-webhook-xxxx       Running</span>
+
+<span class="code-comment"># Check Prometheus targets</span>
+<span class="code-cmd">curl</span> http://localhost:30090/api/v1/targets | python3 <span class="code-flag">-m</span> json.tool</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="footer-brand">Trilochan Bati Chokha</div>
+  <div>trilochan-monitoring namespace · KIND cluster · Prometheus + Alertmanager + Grafana</div>
+  <div id="footer-date">—</div>
+</footer>
+
+<script>
+  // Clock
+  function updateClock() {
+    const now = new Date();
+    const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+    const h = String(ist.getHours()).padStart(2, '0');
+    const m = String(ist.getMinutes()).padStart(2, '0');
+    const s = String(ist.getSeconds()).padStart(2, '0');
+    document.getElementById('clock').textContent = `${h}:${m}:${s} IST`;
+    document.getElementById('footer-date').textContent =
+      ist.toLocaleDateString('en-IN', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // Simulate alert count (real: fetch from Alertmanager API)
+  async function fetchAlertCount() {
+    try {
+      const res = await fetch('http://localhost:30093/api/v2/alerts?active=true&silenced=false');
+      if (res.ok) {
+        const data = await res.json();
+        const el = document.getElementById('alert-count');
+        el.textContent = data.length;
+        el.className = 'stat-value ' + (data.length === 0 ? 'stat-ok' : data.length < 3 ? 'stat-warn' : 'stat-crit');
+      }
+    } catch {
+      document.getElementById('alert-count').textContent = '—';
+    }
+  }
+  fetchAlertCount();
+  setInterval(fetchAlertCount, 30000);
+</script>
+
+</body>
+</html>
